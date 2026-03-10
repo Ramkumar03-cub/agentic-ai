@@ -24,7 +24,7 @@ class ErrorParser:
             
         lines = full_error.strip().split('\n')
         
-        # Simple heuristic: Take the last 15 lines where traceback ends
-        summarized_error = '\n'.join(lines[-15:])
+        # Simple heuristic: Take the last 50 lines where traceback ends so we don't lose file paths!
+        summarized_error = '\n'.join(lines[-50:])
         
         return summarized_error
