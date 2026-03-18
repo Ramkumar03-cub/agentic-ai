@@ -77,24 +77,76 @@ class AgentController:
             return False
             
         fix_type = suggested_fix.get("type", "command")
+        explanation = suggested_fix.get("explanation", "")
+        
+        if explanation:
+            print(colored(f"\n[EXPLANATION] {explanation}", "light_blue", attrs=["bold"]))
         
         if fix_type == "patch":
-            target_file = suggested_fix.get("file", "unknown_file.py")
-            patch_content = suggested_fix.get("content", "")
-            print(colored(f"\n[SUGGESTION] The LLM suggests applying a code patch to `{target_file}`.", "yellow", attrs=["bold"]))
-            print(colored(f"New file preview:\n{patch_content[:500]}...\n", "light_grey"))
+            patches_list = suggested_fix.get("patches", [])
             
-            user_input = input(colored("Apply this code patch? (Y/N): ", "cyan", attrs=["bold"])).strip().lower()
+            # Print diffs for each file in the patches list
+            for idx, patch_dict in enumerate(patches_list):
+                target_file = patch_dict.get("file", "unknown_file.py")
+                patch_content = patch_dict.get("content", "")
+                print(colored(f"\n[SUGGESTION] Applying code patch {idx+1}/{len(patches_list)} to `{target_file}`.", "yellow", attrs=["bold"]))
+                
+                # Generate and print a colored unified diff
+                import difflib
+                import os
+                original_content = ""
+                if os.path.exists(target_file):
+                    try:
+                        with open(target_file, "r", encoding="utf-8") as f:
+                            original_content = f.read()
+                    except Exception:
+                        pass
+                
+                diff = list(difflib.unified_diff(
+                    original_content.splitlines(keepends=True),
+                    patch_content.splitlines(keepends=True),
+                    fromfile="Original Code",
+                    tofile="Patched Code",
+                    n=3
+                ))
+                
+                if diff:
+                    print(colored("\n--- Code Changes ---", "cyan", attrs=["bold"]))
+                    for line in diff:
+                        if line.startswith("+") and not line.startswith("+++"):
+                            print(colored(line.rstrip("\n"), "green"))
+                        elif line.startswith("-") and not line.startswith("---"):
+                            print(colored(line.rstrip("\n"), "red"))
+                        elif line.startswith("@"):
+                            print(colored(line.rstrip("\n"), "cyan"))
+                        else:
+                            print(line.rstrip("\n"))
+                    print(colored("--------------------\n", "cyan", attrs=["bold"]))
+                else:
+                    print(colored("\n[INFO] No changes detected in the file.\n", "light_grey"))
+                
+            user_input = input(colored("Apply these code patches? (Y/N): ", "cyan", attrs=["bold"])).strip().lower()
+                
             if user_input == 'y':
                 from tools import Toolbelt
-                success = Toolbelt.write_file(target_file, patch_content)
-                if success:
-                    print(colored(f"[OK] Patched `{target_file}` successfully.", "green", attrs=["bold"]))
+                success_all = True
+                patched_files = []
+                for patch_dict in patches_list:
+                    target_file = patch_dict.get("file", "unknown_file.py")
+                    patch_content = patch_dict.get("content", "")
+                    
+                    if Toolbelt.write_file(target_file, patch_content):
+                        patched_files.append(target_file)
+                    else:
+                        print(colored(f"\n[WARN] Failed to write the patch to disk for {target_file}.", "light_yellow", attrs=["bold"]))
+                        success_all = False
+                        
+                if success_all and patched_files:
+                    print(colored(f"[OK] Patched {len(patched_files)} file(s) successfully.", "green", attrs=["bold"]))
                     print(colored(f"\n[RERUN] Rerunning original command: {command}...", "magenta", attrs=["bold"]))
-                    self.log_history(command, "Healed (Patch)", error_msg, f"Patched {target_file}")
+                    self.log_history(command, "Healed (Patch)", error_msg, f"Patched {len(patched_files)} file(s)")
                     return self.run_command_with_healing(command)
                 else:
-                    print(colored("\n[WARN] Failed to write the patch to disk.", "light_yellow", attrs=["bold"]))
                     self.log_history(command, "Failed to apply fix", error_msg, "Disk write error")
                     return False
             else:
@@ -110,6 +162,21 @@ class AgentController:
             if user_input == 'y':
                 apply_success = self.applier.apply(fix_command)
                 if apply_success:
+                    
+                    # Intercept package installations and auto-sync requirements.txt
+                    if fix_command.strip().startswith("pip install "):
+                        try:
+                            # Extract package names (e.g., 'pip install requests beautifulsoup4')
+                            parts = fix_command.strip().split(" ")
+                            packages = [p for p in parts if p and not p.startswith('-') and p not in ('pip', 'install')]
+                            
+                            with open("requirements.txt", "a") as req_file:
+                                for pkg in packages:
+                                    req_file.write(f"{pkg}\n")
+                            print(colored(f"[SYNC] Automatically added {', '.join(packages)} to requirements.txt", "cyan"))
+                        except Exception as e:
+                            print(colored(f"[DEBUG] Could not sync to requirements.txt: {e}", "light_grey"))
+                            
                     print(colored(f"\n[RERUN] Rerunning original command: {command}...", "magenta", attrs=["bold"]))
                     self.log_history(command, "Healed (Command)", error_msg, fix_command)
                     return self.run_command_with_healing(command)

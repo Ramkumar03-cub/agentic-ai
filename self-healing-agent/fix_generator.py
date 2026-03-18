@@ -57,9 +57,9 @@ class FixGenerator:
             "You must respond with ONLY a valid JSON object, no markdown wrappers, no explanations.\n"
             "CRITICAL: Any code or multi-line text inside JSON string values MUST have newlines properly escaped as \\n. Do not output literal newlines inside JSON strings.\n\n"
             "If the fix requires running a terminal command (like installing a package), return:\n"
-            "{\"type\": \"command\", \"content\": \"pip install <package>\"}\n\n"
-            "If the fix requires changing code in a file (like fixing a logic or syntax error), return:\n"
-            "{\"type\": \"patch\", \"file\": \"<absolute_path_to_file>\", \"content\": \"<entire_fixed_file_content_with_escaped_newlines>\"}"
+            "{\"explanation\": \"<short explanation of why this error happened and how scanning to fix it>\", \"type\": \"command\", \"content\": \"pip install <package>\"}\n\n"
+            "If the fix requires changing code in one or more files (like fixing a logic or syntax error), return:\n"
+            "{\"explanation\": \"<short explanation of the bug>\", \"type\": \"patch\", \"patches\": [{\"file\": \"<absolute_path_to_file>\", \"content\": \"<entire_fixed_file_content_with_escaped_newlines>\"}]}"
         )
         
         user_prompt = f"The user ran the following command:\n{command}\n\nIt failed with this error:\n{error_message}\n\n"
